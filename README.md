@@ -71,7 +71,7 @@ The Kyverno policy describes keyless signature admission for this repository's r
 
 Report vulnerabilities privately using [SECURITY.md](SECURITY.md). Avoid including credentials or private workload logs in public reports.
 
-License terms have not been specified in a `LICENSE` file.
+MIT licensed, see [LICENSE](LICENSE).
 
 ## Optional evaluation help
 
