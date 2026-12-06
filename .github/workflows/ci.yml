@@ -6,11 +6,43 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
-  test:
-    name: Test & Auto-Remediate
+  site:
+    name: Site behavior (${{ matrix.browser }})
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: bash scripts/build-site.sh
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Verify deferred WASM, real Go decisions, accessibility and retry
+        env:
+          SITE_BROWSER: ${{ matrix.browser }}
+        run: npm run test:site
+
+  test:
+    name: Tests and demo safety (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,8 +57,12 @@ jobs:
         run: |
           CGO_ENABLED=0 go build -v -ldflags="-s -w" -o bin/rollout-sentinel ./cmd/sentinel
 
+      - name: Vet source
+        run: go vet ./...
+
       - name: Run unit and race tests
         id: test_step
+        shell: bash
         run: |
           go test -v -race -coverprofile=coverage.txt -covermode=atomic ./... 2>&1 | tee test.log
 
@@ -34,7 +70,7 @@ jobs:
         if: failure() && steps.test_step.outcome == 'failure'
         run: |
           echo "Test failure detected. Running rollout-sentinel AI triage engine..."
-          ./bin/rollout-sentinel triage --pod ci-worker-test --reason TestFailure --exit-code 1 > triage_report.txt || true
+          ./bin/rollout-sentinel triage --demo --pod ci-worker-test --reason TestFailure --exit-code 1 > triage_report.txt || true
           cat triage_report.txt
 
       - name: Upload test and triage artifacts
@@ -51,9 +87,9 @@ jobs:
       - name: Verify CLI subcommands
         run: |
           ./bin/rollout-sentinel version
-          ./bin/rollout-sentinel check --service retail-checkout-api --namespace production
-          ./bin/rollout-sentinel monitor --service retail-checkout-api --namespace production --steps 2
-          ./bin/rollout-sentinel triage --pod retail-api-test-pod --reason OOMKilled --exit-code 137
+          ./bin/rollout-sentinel check --demo --service retail-checkout-api --namespace production
+          ./bin/rollout-sentinel monitor --demo --service retail-checkout-api --namespace production --steps 2
+          ./bin/rollout-sentinel triage --demo --pod retail-api-test-pod --reason OOMKilled --exit-code 137
 
   docker-build:
     name: Docker Multi-Stage Build

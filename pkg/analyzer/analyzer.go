@@ -59,6 +59,12 @@ func (c *Controller) SetPublisher(p notify.EventPublisher) {
 
 // RunStepAnalysis executes one complete cycle of progressive rollout evaluation.
 func (c *Controller) RunStepAnalysis(ctx context.Context, currentWeight int) (*AnalysisResult, error) {
+	if err := c.cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid canary configuration: %w", err)
+	}
+	if currentWeight < 0 || currentWeight > 100 {
+		return nil, fmt.Errorf("canary weight must be between 0 and 100, got %d", currentWeight)
+	}
 	result := &AnalysisResult{
 		Timestamp:           time.Now(),
 		ServiceName:         c.cfg.ServiceName,
@@ -104,6 +110,10 @@ func (c *Controller) RunStepAnalysis(ctx context.Context, currentWeight int) (*A
 		return nil, fmt.Errorf("failed fetching k8s rollout status: %w", err)
 	}
 
+	if rolloutStatus == nil {
+		return nil, fmt.Errorf("k8s rollout status is missing; refusing to change traffic")
+	}
+
 	// 3. Evaluate SLO quality gates
 	eval := evaluator.EvaluateCanary(c.cfg, canarySnapshot, baselineSnapshot, currentWeight)
 	result.Evaluation = eval
@@ -131,18 +141,21 @@ func (c *Controller) RunStepAnalysis(ctx context.Context, currentWeight int) (*A
 		if nextWeight > 100 {
 			nextWeight = 100
 		}
-		if err := c.k8sClient.ShiftTrafficWeight(ctx, c.cfg.Namespace, c.cfg.ServiceName, nextWeight); err == nil {
-			result.ActionTaken = fmt.Sprintf("SLO gates healthy. Advanced canary traffic weight to %d%%.", nextWeight)
-		} else {
-			result.ActionTaken = fmt.Sprintf("SLO gates healthy, but traffic shift failed: %v", err)
+		if err := c.k8sClient.ShiftTrafficWeight(ctx, c.cfg.Namespace, c.cfg.ServiceName, nextWeight); err != nil {
+			result.ActionTaken = fmt.Sprintf("Traffic shift failed: %v", err)
+			return result, fmt.Errorf("failed shifting canary traffic: %w", err)
 		}
+		result.ActionTaken = fmt.Sprintf("SLO gates healthy. Advanced canary traffic weight to %d%%.", nextWeight)
 
 	case evaluator.VerdictWarn:
 		result.ActionTaken = fmt.Sprintf("Warning threshold reached. Holding traffic weight at %d%% for stabilization.", currentWeight)
 
 	case evaluator.VerdictBreach, evaluator.VerdictAbort:
-		result.ActionTaken = "SLO breach detected. Executing immediate zero-downtime rollback to baseline."
-		_ = c.k8sClient.TriggerRollback(ctx, c.cfg.Namespace, c.cfg.ServiceName)
+		if err := c.k8sClient.TriggerRollback(ctx, c.cfg.Namespace, c.cfg.ServiceName); err != nil {
+			result.ActionTaken = fmt.Sprintf("Rollback failed: %v", err)
+			return result, fmt.Errorf("failed triggering rollback: %w", err)
+		}
+		result.ActionTaken = "Rollback request accepted by the configured Kubernetes client."
 		result.RollbackTriggered = true
 
 		rollbackEvent := notify.RollbackEvent{
