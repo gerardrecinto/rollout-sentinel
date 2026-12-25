@@ -31,6 +31,7 @@ The healthy sample produces a `PASS` verdict and a simulated traffic advance. Si
 | --- | --- |
 | Go evaluator | Checks absolute and relative 5xx error rates, p99 latency, latency drift, CPU and memory against configured thresholds. |
 | Controller | Fetches snapshots concurrently. Requests a traffic advance on PASS, holds on WARN, and requests rollback on BREACH or ABORT through a client interface. Action errors are returned, not reported as successful changes. |
+| NATS publisher | Optional step and rollback notifications for the simulated CLI. No connection is attempted unless `--nats-url` is set. |
 | Failure classifier | Rules for memory failures, image pulls, probes, missing configuration, database connections, network failures and repeated crashes. |
 | Browser demo | Runs the Go evaluator, controller and classifier as WebAssembly. Its inputs and cluster actions are simulated. |
 | Container and release workflow | Builds a non-root Linux container and four OS/architecture binaries. The image release workflow signs and verifies its published digest using keyless Cosign. |
@@ -47,6 +48,68 @@ Relative comparisons depend on available baseline data. CPU saturation and laten
 - `EvaluationInterval` and `MaxConsecutiveFailures` are configuration fields, not an implemented scheduling or consecutive-failure policy.
 
 The interfaces in `pkg/client/` and `pkg/triage/` are extension points. Implementing an interface is only one part of a live integration; authentication, authorization, missing data, timeouts and deployment verification still need testing.
+
+## NATS Event Publishing
+
+`check` and `monitor` both accept an optional `-nats-url` flag. When set, each step evaluation and rollback trigger is published as JSON
+to NATS, in addition to the normal stdout report. When omitted, no connection
+is attempted. The CLI still uses synthetic metrics and mock Kubernetes actions;
+these events describe the demo evaluation and do not report live deployment changes.
+
+```bash
+rollout-sentinel monitor --demo --service retail-checkout-api --namespace production --nats-url nats://127.0.0.1:4222
+```
+
+Subjects are per-service so a subscriber can filter or wildcard by service:
+
+- `rollout-sentinel.<service>.step`: published once per step, pass or fail.
+- `rollout-sentinel.<service>.rollback`: published in addition to the step event, the moment a rollback is triggered.
+
+Watch it live with the NATS CLI:
+
+```bash
+nats sub "rollout-sentinel.retail-checkout-api.>"
+```
+
+Step event payload:
+
+```json
+{
+  "timestamp": "2026-08-27T07:22:10Z",
+  "service": "retail-checkout-api",
+  "namespace": "production",
+  "weight_percent": 20,
+  "verdict": "BREACH",
+  "summary": "SLO Breach: One or more critical quality gates failed at 20% traffic weight.",
+  "gate_results": [
+    {
+      "gate_name": "ErrorRateGate",
+      "passed": false,
+      "actual_value": 2.418,
+      "threshold": 0.5,
+      "details": "Canary 5xx rate: 2.418% (Max allowed: 0.500%)"
+    }
+  ]
+}
+```
+
+Rollback event payload:
+
+```json
+{
+  "timestamp": "2026-08-27T07:22:10Z",
+  "service": "retail-checkout-api",
+  "namespace": "production",
+  "weight_percent": 20,
+  "verdict": "BREACH",
+  "reason": "SLO Breach: One or more critical quality gates failed at 20% traffic weight."
+}
+```
+
+The publisher lives in `pkg/notify` behind a small `EventPublisher`
+interface, so wiring in a different sink later (Kafka, a webhook, whatever)
+means implementing that interface, not touching the analyzer or CLI code.
+
 
 ## Tests
 
