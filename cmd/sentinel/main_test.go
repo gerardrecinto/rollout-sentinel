@@ -72,3 +72,14 @@ func TestVersionReportsActualBuildPlatform(t *testing.T) {
 		t.Fatalf("incorrect platform: %q, %v", stdout, err)
 	}
 }
+
+func TestHelpPrintsUsage(t *testing.T) {
+	for _, arg := range []string{"help", "-h", "--help"} {
+		t.Run(arg, func(t *testing.T) {
+			stdout, stderr, err := runCLI(arg)
+			if err != nil || stderr != "" || !strings.Contains(stdout, "Usage:") {
+				t.Fatalf("err=%v stdout=%q stderr=%q", err, stdout, stderr)
+			}
+		})
+	}
+}
