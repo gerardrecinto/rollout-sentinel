@@ -39,6 +39,9 @@ func main() {
 	case "triage":
 		runTriage(os.Args[2:])
 
+	case "help", "-h", "--help":
+		printUsage()
+
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown command: %s\n\n", command)
 		printUsage()
