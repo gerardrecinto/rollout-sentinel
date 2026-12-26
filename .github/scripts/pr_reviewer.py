@@ -23,7 +23,7 @@ MODEL = "claude-sonnet-5"
 COMMENT_MARKER = "<!-- rollout-sentinel-claude-pr-review -->"
 
 SYSTEM_PROMPT = """You are a senior Go and Kubernetes platform engineer reviewing a pull request diff \
-for rollout-sentinel (a progressive delivery and canary SLO verification CLI in Go 1.23+).
+for rollout-sentinel (a progressive delivery and canary SLO verification CLI in Go 1.26+).
 
 Review the diff, not the whole repository. Only flag issues that the diff introduces or modifies.
 

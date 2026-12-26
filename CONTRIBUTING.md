@@ -11,7 +11,7 @@ go vet ./...
 
 ## Browser checks
 
-Needs Go 1.23+, Node.js 24+ and npm. The build uses the repository's actual Go evaluator and controller. The browser tests serve the resulting local WebAssembly files; no substitute engine or cluster is used.
+Needs Go 1.26+, Node.js 24+ and npm. The build uses the repository's actual Go evaluator and controller. The browser tests serve the resulting local WebAssembly files; no substitute engine or cluster is used.
 
 ```bash
 bash scripts/build-site.sh
