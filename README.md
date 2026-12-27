@@ -10,7 +10,7 @@ A Go simulator for canary release decisions and pod failure triage. It is for pl
 
 ## Quick start
 
-Needs Git and Go 1.23 or later. These commands do not need a cluster, cloud account, model key or credentials.
+Needs Git and Go 1.26 or later. These commands do not need a cluster, cloud account, model key or credentials.
 
 ```bash
 git clone https://github.com/gerardrecinto/rollout-sentinel.git
